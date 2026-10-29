@@ -21,10 +21,10 @@ public class Alarm {
 	    });
     }
 
-    private class SleepingThread(){
-        Kthread thread;
-
-    }
+//    private class SleepingThread{
+//        KThread thread;
+//
+//    }
 
     /**
      * The timer interrupt handler. This is called by the machine's timer
