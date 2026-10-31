@@ -1,59 +1,93 @@
 package nachos.threads;
-
-import nachos.machine.*;
 import java.util.LinkedList;
-import java.util.Iterator;
-/**
- * Uses the hardware timer to provide preemption, and to allow threads to sleep
- * until a certain time.
- */
+import nachos.machine.*;
 public class Alarm {
-    /**
-     * Allocate a new Alarm. Set the machine's timer interrupt handler to this
-     * alarm's callback.
-     *
-     * <p><b>Note</b>: Nachos will not function correctly with more than one
-     * alarm.
-     */
-    public Alarm() {
-	Machine.timer().setInterruptHandler(new Runnable() {
-		public void run() { timerInterrupt(); }
-	    });
+    private LinkedList<SleepingThread> waitQueue;
+    public Alarm(){
+        waitQueue = new LinkedList<SleepingThread>();
+        Machine.timer().setInterruptHandler(new Runnable() {
+            public void run() { timerInterrupt(); }
+        });
     }
 
-//    private class SleepingThread{
-//        KThread thread;
-//
-//    }
-
-    /**
-     * The timer interrupt handler. This is called by the machine's timer
-     * periodically (approximately every 500 clock ticks). Causes the current
-     * thread to yield, forcing a context switch if there is another thread
-     * that should be run.
-     */
+    private static class SleepingThread implements Comparable<SleepingThread>{
+        KThread thread;
+        long wakeTime;
+        SleepingThread(KThread Thread, long WakeTime ){
+            thread = Thread;
+            wakeTime = WakeTime;
+        }
+        public int compareTo(SleepingThread OtherThread){
+            if(this.wakeTime < OtherThread.wakeTime){
+                return -1;
+            }else if(this.wakeTime > OtherThread.wakeTime){
+                return 1;
+            }else{
+                return 0;
+            }
+        }
+    }
     public void timerInterrupt() {
-	KThread.currentThread().yield();
+        long currentTime = Machine.timer().getTime();
+        while(!waitQueue.isEmpty() && waitQueue.peekFirst().wakeTime <= currentTime){
+            SleepingThread due = waitQueue.removeFirst();
+            due.thread.ready();
+
+        }
+        KThread.currentThread().yield();
     }
 
-    /**
-     * Put the current thread to sleep for at least <i>x</i> ticks,
-     * waking it up in the timer interrupt handler. The thread must be
-     * woken up (placed in the scheduler ready set) during the first timer
-     * interrupt where
-     *
-     * <p><blockquote>
-     * (current time) >= (WaitUntil called time)+(x)
-     * </blockquote>
-     *
-     * @param	x	the minimum number of clock ticks to wait.
-     *
-     * @see	nachos.machine.Timer#getTime()
-     */
+
     public void waitUntil(long x) {
-	// for now, cheat just to get something working (busy waiting is bad)
-	long wakeTime = Machine.timer().getTime() + x;
-	while (wakeTime > Machine.timer().getTime())
-	    KThread.yield();
+        if(x <= 0 ){
+            return;
+        }
+        long wakeTime = Machine.timer().getTime() + x;
+        SleepingThread sleepingThread = new SleepingThread(KThread.currentThread(),wakeTime);
+        boolean status = Machine.interrupt().disable();
+        int indx = 0;
+        while( indx < waitQueue.size() && waitQueue.get(indx).compareTo(sleepingThread) <= 0){
+            indx++;
+        }
+        waitQueue.add(indx, sleepingThread);
+        KThread.sleep();
+        Machine.interrupt().restore(status);
+    }
+
+    public static void selfTest() {
+        System.out.println("--- Alarm selfTest start ---");
+        long[] durations = {3000, 1000, 2000};
+        KThread[] threads = new KThread[durations.length];
+        for (int i = 0; i < durations.length; i++) {
+            final long duration = durations[i];
+
+            KThread t = new KThread(new Runnable() {
+                public void run() {
+                    // Test 1: name of the thread
+                    String name = KThread.currentThread().getName();
+
+                    // Test 2: start time
+                    long start = Machine.timer().getTime();
+                    System.out.println(name + " start time = " + start
+                            + ", waiting " + duration);
+
+                    ThreadedKernel.alarm.waitUntil(duration);
+
+                    // Test 3: wake time
+                    long woke = Machine.timer().getTime();
+                    System.out.println(name + " wake time  = " + woke
+                            + " (waited " + (woke - start) + ")"
+                            + (woke - start >= duration ? "" : "  ERROR: woke too early"));
+                }
+            });
+            t.setName("alarmThread" + i);
+            threads[i] = t;
+            t.fork();
+        }
+        // Wait for all test threads to finish
+        for (int i = 0; i < threads.length; i++) {
+            threads[i].join();
+        }
+        System.out.println("--- Alarm selfTest end ---");
     }
 }
