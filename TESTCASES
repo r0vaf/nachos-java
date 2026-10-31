@@ -1,0 +1,490 @@
+Group 4
+Group member: Livinska,Anna ; Zheng, Xingyu; Hao, Haiqi
+
+1. Testing environment
+
+   operating system: Windows 11
+   Java Version: Java 8
+
+2. Testing Method:
+   We tested each module independently by calling its selfTest() method from ThreadedKernel.selfTest().
+
+   For each module, we compiled and ran Nachos, checked the test results, and recorded the console output.
+
+   We used the folloowing commands in the nachos/proj1
+
+   javac -classpath . -d . -sourcepath ../.. -g ../threads/*.java ../machine/*.java ../security/*.java ../ag/*.java
+
+   java -cp . nachos.machine.Machine
+
+   Only one module's selfTest() was enabled during each independent test.
+
+3. Task 1 — KThread.join()
+
+   3.1 Test Objective
+
+   The purpose of this test is to check whether the join() method works correctly when one thread needs to wait for another thread to finish.
+
+   We also tested different thread execution situations, including joining a running thread, joining a finished thread, and chained joins.
+
+   3.2 Test Setup
+
+   We enabled the following method in ThreadedKernel.selfTest():
+
+   public void selfTest() {
+       KThread.selfTest();
+   }
+
+   This method runs the existing KThread tests, including the yield demonstration and four join test cases.
+
+   3.3 Test Cases and Results
+
+   Test 1: Join a Running Thread
+
+   Expected Result: The calling thread waits until the child thread finishes.
+
+   Actual Result: The child completed its work before the join test reported success.
+
+   Result: PASS
+
+   Test 2: Join an Already Finished Thread
+
+   Expected Result: Calling join() on a finished thread should return without waiting for the thread to run again.
+
+   Actual Result: The child finished before the test reported success.
+
+   Result: PASS
+
+   Test 3: Thread Finishes Without Join
+
+   Expected Result: A child thread can finish normally without another thread calling join().
+
+   Actual Result: The child completed its work, and the test passed.
+
+   Result: PASS
+
+   Test 4: Chained Joins
+
+   Expected Result: Thread A waits for Thread B, and the main thread waits for Thread A.
+
+   Actual Result: Thread B finished first, followed by Thread A.
+
+   Result: PASS
+
+   3.4 Actual Console Output
+
+nachos 5.0j initializing... config interrupt timer user-check grader
+*** thread 0 looped 0 times
+*** thread 1 looped 0 times
+*** thread 0 looped 1 times
+*** thread 1 looped 1 times
+*** thread 0 looped 2 times
+*** thread 1 looped 2 times
+*** thread 0 looped 3 times
+*** thread 1 looped 3 times
+*** thread 0 looped 4 times
+*** thread 1 looped 4 times
+--- Join test 1: join a thread that is still running
+*** child1 working 0
+*** child1 working 1
+*** child1 working 2
+*** child1 working 3
+*** child1 working 4
+*** child1 finished
+--- Test 1 passed
+--- Join test 2: join a thread that already finished
+*** child2 working 0
+*** child2 finished
+--- Test 2 passed
+--- Join test 3: thread finishes normally without join
+*** child3 working 0
+*** child3 working 1
+*** child3 finished
+--- Test 3 passed
+--- Join test 4: chained joins (main -> A -> B)
+*** B working 0
+*** B working 1
+*** B working 2
+*** B working 3
+*** B finished
+*** A finished after joining B
+--- Test 4 passed
+Machine halting!
+
+Ticks: total 440, kernel 440, user 0
+Disk I/O: reads 0, writes 0
+Console I/O: reads 0, writes 0
+Paging: page faults 0, TLB misses 0
+Network I/O: received 0, sent 0
+
+   3.5 Test Summary
+
+   All four join test cases passed. The results show that join() worked correctly in the tested situations.
+
+   Nachos finished normally, and no errors were observed in the console output.
+
+   The final lines show the Nachos system statistics after the tests finished.
+
+
+4. Task 2 — Condition2
+
+4.1 Test Objective
+
+The purpose of this test is to check whether `Condition2` correctly manages threads that are waiting for a condition.
+
+We tested `sleep()`, `wake()`, and `wakeAll()` under different situations.
+
+4.2 Test Setup
+
+We enabled only `Condition2.selfTest()` in `ThreadedKernel.selfTest()`:
+
+    public void selfTest() {
+        Condition2.selfTest();
+    }
+
+We compiled and ran Nachos using the commands described in Section 2.
+
+4.3 Test Cases and Results
+
+Test 1: Ping-Pong Between Two Threads
+
+Expected Result: Two threads should use the condition variable to alternate their execution.
+Actual Result: The console showed `ping` and `pong` alternating three times.
+Result: PASS
+
+Test 2: wake() Wakes Only One Thread
+
+Expected Result: Each call to `wake()` should wake at most one waiting thread.
+Actual Result: Both sleeper threads were woken during the test, and the test reported success.
+Result: PASS
+
+Test 3: wakeAll() Wakes Every Thread
+
+Expected Result: Calling `wakeAll()` should wake all threads waiting on the condition.
+Actual Result: All three sleeper threads woke up, and the test passed.
+Result: PASS
+
+Test 4: wake() With No Waiters
+
+Expected Result: Calling `wake()` when no threads are waiting should have no effect. The wake signal should not be saved for future threads.
+Actual Result: The test completed and reported success.
+Result: PASS
+
+4.4 Actual Console Output
+
+    nachos 5.0j initializing... config interrupt timer user-check grader
+    --- Condition2 test 1: ping-pong between two threads
+    *** ping 0
+    *** pong 0
+    *** ping 1
+    *** pong 1
+    *** ping 2
+    *** pong 2
+    --- Test 1 passed
+    --- Condition2 test 2: wake() wakes only one thread
+    *** sleeper0 woken
+    *** sleeper1 woken
+    --- Test 2 passed
+    --- Condition2 test 3: wakeAll() wakes every thread
+    *** sleeper0 woken
+    *** sleeper1 woken
+    *** sleeper2 woken
+    --- Test 3 passed
+    --- Condition2 test 4: wake() with no waiters is not remembered
+    --- Test 4 passed
+    Machine halting!
+
+    Ticks: total 1260, kernel 1260, user 0
+    Disk I/O: reads 0, writes 0
+    Console I/O: reads 0, writes 0
+    Paging: page faults 0, TLB misses 0
+    Network I/O: received 0, sent 0
+
+4.5 Test Summary
+
+All four Condition2 tests passed. The results show that `sleep()`, `wake()`, and `wakeAll()` worked correctly in the tested situations.
+
+Nachos finished normally, and no errors were observed in the console output.
+
+
+
+
+
+5.Task 3 - Alarm
+5.1 Test Objective
+
+The purpose of this test is to check whether Alarm.waitUntil() makes a thread wait for at least the requested number of timer ticks.
+
+We tested three threads with different waiting times to check that they do not wake up too early.
+
+5.2 Test Setup
+
+We enabled only Alarm.selfTest() in ThreadedKernel.selfTest():
+
+    public void selfTest() {
+        Alarm.selfTest();
+    }
+
+We compiled and ran Nachos using the commands described in Section 2.
+
+5.3 Test Cases and Results
+
+Test 1: Wait for 3000 Ticks
+
+Expected Result: alarmThread0 should wait for at least 3000 ticks.
+Actual Result: The thread waited for 3510 ticks.
+Result: PASS
+
+Test 2: Wait for 1000 Ticks
+
+Expected Result: alarmThread1 should wait for at least 1000 ticks.
+Actual Result: The thread waited for 1480 ticks.
+Result: PASS
+
+Test 3: Wait for 2000 Ticks
+
+Expected Result: alarmThread2 should wait for at least 2000 ticks.
+Actual Result: The thread waited for 2490 ticks.
+Result: PASS
+
+5.4 Actual Console Output
+
+    nachos 5.0j initializing... config interrupt timer user-check grader
+    --- Alarm selfTest start ---
+    alarmThread0 start time = 50, waiting 3000
+    alarmThread1 start time = 60, waiting 1000
+    alarmThread2 start time = 70, waiting 2000
+    alarmThread1 wake time  = 1540 (waited 1480)
+    alarmThread2 wake time  = 2560 (waited 2490)
+    alarmThread0 wake time  = 3560 (waited 3510)
+    --- Alarm selfTest end ---
+    Machine halting!
+
+    Ticks: total 3590, kernel 3590, user 0
+    Disk I/O: reads 0, writes 0
+    Console I/O: reads 0, writes 0
+    Paging: page faults 0, TLB misses 0
+    Network I/O: received 0, sent 0
+
+5.5 Test Summary
+
+All three Alarm tests passed. Each thread waited for at least the requested number of ticks.
+
+The results show that Alarm.waitUntil() worked correctly for the tested waiting times. Nachos finished normally without errors.
+
+
+
+
+6. Task 4 — Communicator
+
+6.1 Test Objective
+
+The purpose of this test is to check whether Communicator correctly transfers messages between speaker and listener threads.
+
+We tested different execution orders, blocking behavior, and communication between multiple threads.
+
+6.2 Test Setup
+
+We enabled only Communicator.selfTest() in ThreadedKernel.selfTest():
+
+    public void selfTest() {
+        Communicator.selfTest();
+    }
+
+We compiled and ran Nachos using the commands described in Section 2.
+
+6.3 Test Cases and Results
+
+Test 1: Speaker First, Then Listener
+
+Expected Result: The speaker should wait until a listener receives the message.
+Actual Result: The listener received 42, and the speaker returned after the message was received.
+Result: PASS
+
+Test 2: Listener First, Then Speaker
+
+Expected Result: The listener should wait until a speaker sends a message.
+Actual Result: The listener received 7, and the speaker returned successfully.
+Result: PASS
+
+Test 3: Speaker Blocks Until Someone Listens
+
+Expected Result: A speaker should remain blocked when no listener is available.
+Actual Result: The speaker waited without a listener and returned after the message was received.
+Result: PASS
+
+Test 4: Multiple Speakers and Listeners
+
+Expected Result: Five speakers should transfer their messages to five listeners without losing any messages.
+Actual Result: All five listeners received the messages 0, 1, 2, 3, and 4.
+Result: PASS
+
+6.4 Actual Console Output
+
+    nachos 5.0j initializing... config interrupt timer user-check grader
+    --- Communicator test 1: speaker first, then listener
+    *** listener heard 42
+    *** speaker returned after saying 42
+    --- Test 1 passed
+    --- Communicator test 2: listener first, then speaker
+    *** listener heard 7
+    *** speaker returned after saying 7
+    --- Test 2 passed
+    --- Communicator test 3: speaker blocks until someone listens
+    *** speaker still waiting with no listener
+    *** speaker returned once the word was heard
+    --- Test 3 passed
+    --- Communicator test 4: 5 speakers and 5 listeners
+    *** listener0 heard 0
+    *** listener1 heard 1
+    *** listener2 heard 2
+    *** listener3 heard 3
+    *** listener4 heard 4
+    --- Test 4 passed
+    Machine halting!
+
+    Ticks: total 1440, kernel 1440, user 0
+    Disk I/O: reads 0, writes 0
+    Console I/O: reads 0, writes 0
+    Paging: page faults 0, TLB misses 0
+    Network I/O: received 0, sent 0
+
+6.5 Test Summary
+
+All four Communicator tests passed. The results show that messages were transferred correctly between speaker and listener threads in the tested situations.
+
+The tests also showed that the speaker waited for a listener when necessary. Nachos finished normally without errors.
+
+
+
+
+7. Task 5 — ReactWater
+
+7.1 Test Objective
+
+The purpose of this test is to check whether ReactWater correctly synchronizes hydrogen and oxygen threads to form water.
+
+Each water molecule requires two hydrogen atoms and one oxygen atom. We tested different arrival orders, multiple water molecules, extra atoms, and the order in which waiting atoms are used.
+
+7.2 Test Setup
+
+We enabled only ReactWater.selfTest() in ThreadedKernel.selfTest():
+
+    public void selfTest() {
+        ReactWater.selfTest();
+    }
+
+We compiled and ran Nachos using the commands described in Section 2.
+
+7.3 Test Cases and Results
+
+Test 1: Two Hydrogen Atoms and One Oxygen Atom
+
+Expected Result: Two hydrogen threads and one oxygen thread should form one water molecule.
+Actual Result: One water molecule was made, and all three threads returned.
+Result: PASS
+
+Test 2: Oxygen Arrives First
+
+Expected Result: The oxygen thread should wait until two hydrogen threads are available.
+Actual Result: One water molecule was made after the required atoms became available.
+Result: PASS
+
+Test 3: Hydrogen Arrives First
+
+Expected Result: Two hydrogen threads should wait until an oxygen thread is available.
+Actual Result: One water molecule was made, and all three threads returned.
+Result: PASS
+
+Test 4: Multiple Water Molecules
+
+Expected Result: Ten hydrogen threads and five oxygen threads should form five water molecules, even when the threads arrive in random order.
+Actual Result: The console showed five "Water was made!!!" messages, and all fifteen threads returned.
+Result: PASS
+
+Test 5: Extra Hydrogen Atom
+
+Expected Result: Three hydrogen threads and one oxygen thread should form one water molecule. The extra hydrogen thread should remain waiting.
+Actual Result: One water molecule was made, and three threads returned. The extra hydrogen thread did not return during the test.
+Result: PASS
+
+Test 6: Earliest Atoms Are Used First
+
+Expected Result: The waiting atoms should be selected in their arrival order.
+Actual Result: Two water molecules were made. The first group used H0, H1, and O4. The second group used H2, H3, and O5.
+Result: PASS
+
+7.4 Actual Console Output
+
+    nachos 5.0j initializing... config interrupt timer user-check grader
+    --- ReactWater test 1: 2 H + 1 O make water
+    Water was made!!!
+    *** O2 returned
+    *** H0 returned
+    *** H1 returned
+    --- ReactWater test 1 passed
+    --- ReactWater test 2: O waits for two H
+    Water was made!!!
+    *** H2 returned
+    *** H1 returned
+    *** O0 returned
+    --- ReactWater test 2 passed
+    --- ReactWater test 3: two H wait for O
+    Water was made!!!
+    *** O2 returned
+    *** H0 returned
+    *** H1 returned
+    --- ReactWater test 3 passed
+    --- ReactWater test 4: 10 H + 5 O in random order
+    Water was made!!!
+    *** H2 returned
+    Water was made!!!
+    *** O7 returned
+    Water was made!!!
+    *** O8 returned
+    Water was made!!!
+    *** H11 returned
+    Water was made!!!
+    *** H14 returned
+    *** H1 returned
+    *** O0 returned
+    *** H3 returned
+    *** H5 returned
+    *** H4 returned
+    *** H6 returned
+    *** H10 returned
+    *** O9 returned
+    *** H12 returned
+    *** O13 returned
+    --- ReactWater test 4 passed
+    --- ReactWater test 5: 3 H + 1 O leaves one H
+    Water was made!!!
+    *** O3 returned
+    *** H0 returned
+    *** H1 returned
+    --- ReactWater test 5 passed
+    --- ReactWater test 6: earliest atoms are used first
+    Water was made!!!
+    *** O4 returned
+    *** H0 returned
+    *** H1 returned
+    Water was made!!!
+    *** O5 returned
+    *** H2 returned
+    *** H3 returned
+    --- ReactWater test 6 passed
+    Machine halting!
+
+    Ticks: total 9780, kernel 9780, user 0
+    Disk I/O: reads 0, writes 0
+    Console I/O: reads 0, writes 0
+    Paging: page faults 0, TLB misses 0
+    Network I/O: received 0, sent 0
+
+7.5 Test Summary
+
+All six ReactWater tests passed. The results show that hydrogen and oxygen threads were synchronized correctly in the tested situations.
+
+The program formed water molecules using the required number of atoms. Extra atoms remained waiting when a complete group was not available.
+
+Nachos finished normally, and no errors were observed in the console output.
