@@ -8,8 +8,20 @@ onexit () {
   stty $OLDSTTYSTATE
 }
 
+# JDK 18+ refuses System.setSecurityManager() unless explicitly allowed.
+# JDK 8-11 would treat "allow" as a class name and fail, so only add the
+# flag when the major version is 18 or newer.
+JAVA_VERSION=`java -version 2>&1 | sed -n 's/.*version "\([^"]*\)".*/\1/p' | head -1`
+case "$JAVA_VERSION" in
+  1.*) JAVA_MAJOR=`echo "$JAVA_VERSION" | cut -d. -f2` ;;
+  *)   JAVA_MAJOR=`echo "$JAVA_VERSION" | cut -d. -f1 | cut -d- -f1` ;;
+esac
+JAVA_OPTS=""
+if [ "$JAVA_MAJOR" -ge 18 ] 2>/dev/null; then
+  JAVA_OPTS="-Djava.security.manager=allow"
+fi
+
 OLDSTTYSTATE=`stty -g`
 trap onexit 0
 stty -icanon min 1 -echo
-java nachos.machine.Machine $*
-
+java $JAVA_OPTS nachos.machine.Machine "$@"
