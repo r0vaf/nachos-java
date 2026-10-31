@@ -316,7 +316,7 @@ public class KThread {
 	Lib.assertTrue(idleThread == null);
 	
 	idleThread = new KThread(new Runnable() {
-	    public void run() { while (true) yield(); }
+	    public void run() { while (true) KThread.yield(); }
 	});
 	idleThread.setName("idle");
 
