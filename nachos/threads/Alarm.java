@@ -1,30 +1,32 @@
 package nachos.threads;
-
-import nachos.machine.*;
 import java.util.LinkedList;
-import java.util.Iterator;
-/**
- * Uses the hardware timer to provide preemption, and to allow threads to sleep
- * until a certain time.
- */
+import nachos.machine.*;
 public class Alarm {
-    /**
-     * Allocate a new Alarm. Set the machine's timer interrupt handler to this
-     * alarm's callback.
-     *
-     * <p><b>Note</b>: Nachos will not function correctly with more than one
-     * alarm.
-     */
-    public Alarm() {
-	Machine.timer().setInterruptHandler(new Runnable() {
-		public void run() { timerInterrupt(); }
+    private LinkedList<SleepingThread> waitQueue;
+    public Alarm(){
+        waitQueue = new LinkedList<SleepingThread>();
+	    Machine.timer().setInterruptHandler(new Runnable() {
+		    public void run() { timerInterrupt(); }
 	    });
     }
 
-//    private class SleepingThread{
-//        KThread thread;
-//
-//    }
+    private static class SleepingThread implements Comparable<SleepingThread>{
+        KThread thread;
+        long wakeTime;
+         SleepingThread(KThread Thread, long WakeTime ){
+            thread = Thread;
+            wakeTime = WakeTime;
+        }
+        public int compareTo(SleepingThread OtherThread){
+            if(this.wakeTime < OtherThread.wakeTime){
+                return -1;
+            }else if(this.wakeTime > OtherThread.wakeTime){
+                return 1;
+            }else{
+                return 0;
+            }
+        }
+    }
 
     /**
      * The timer interrupt handler. This is called by the machine's timer
@@ -51,9 +53,18 @@ public class Alarm {
      * @see	nachos.machine.Timer#getTime()
      */
     public void waitUntil(long x) {
-	// for now, cheat just to get something working (busy waiting is bad)
-	long wakeTime = Machine.timer().getTime() + x;
-	while (wakeTime > Machine.timer().getTime())
-	    KThread.yield();
+        if(x <= 0 ){
+            return;
+        }
+        long wakeTime = Machine.timer().getTime() + x;
+        SleepingThread sleepingThread = new SleepingThread(KThread.currentThread(),wakeTime);
+        boolean status = Machine.interrupt().disable();
+        int indx = 0;
+        while( indx < waitQueue.size() && waitQueue.get(indx).compareTo(sleepingThread) <= 0){
+            indx++;
+        }
+        waitQueue.add(sleepingThread);
+        KThread.sleep();
+        Machine.interrupt().restore(status);
     }
 }
