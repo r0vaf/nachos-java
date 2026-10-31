@@ -55,6 +55,7 @@ public class ThreadedKernel extends Kernel {
 	    ElevatorBank.selfTest();
 	}
     Alarm.selfTest();
+    ReactWater.selfTest();
     }
     
     /**
