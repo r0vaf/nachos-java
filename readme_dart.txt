@@ -10,4 +10,8 @@ The tests are in Condition2.selfTest() and they all pass.
 
 Communicator
 
-Not started yet.
+A communicator lets one thread hand a single number to another. speak() and listen() both wait until the other side shows up, then the word is passed over and both return. It uses one lock and three Condition2 variables.
+
+There is a one-word slot. A speaker waits until the slot is free, puts its word in, wakes a listener, and then waits until a listener has taken the word before it frees the slot for the next speaker. A listener waits until a word is in the slot, takes it, and tells the speaker it is done. Because the slot stays busy until its own word is picked up, words from many speakers never overwrite each other, and each word goes to exactly one listener.
+
+The tests are in Communicator.selfTest() and they all pass.
