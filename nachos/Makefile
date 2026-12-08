@@ -22,7 +22,7 @@ threads =	ThreadedKernel KThread Alarm \
 		Condition2 Communicator Rider ElevatorController \
 		PriorityScheduler LotteryScheduler Boat ReactWater
 
-userprog =	UserKernel UThread UserProcess SynchConsole
+userprog =	UserKernel UThread UserProcess SynchConsole FrameTable
 
 vm =		VMKernel VMProcess
 

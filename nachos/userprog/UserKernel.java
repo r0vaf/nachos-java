@@ -22,6 +22,8 @@ public class UserKernel extends ThreadedKernel {
     public void initialize(String[] args) {
 	super.initialize(args);
 
+	frameTable = new FrameTable(Machine.processor().getNumPhysPages());
+
 	console = new SynchConsole(Machine.console());
 	
 	Machine.processor().setExceptionHandler(new Runnable() {
@@ -35,6 +37,8 @@ public class UserKernel extends ThreadedKernel {
     public void selfTest() {
 	super.selfTest();
 
+	frameTableSelfTest();
+
 	System.out.println("Testing the console device. Typed characters");
 	System.out.println("will be echoed until q is typed.");
 
@@ -47,6 +51,29 @@ public class UserKernel extends ThreadedKernel {
 	while (c != 'q');
 
 	System.out.println("");
+    }
+
+    /**
+     * Task 2, Test 1: the frame table gives out each frame once and
+     * free() returns frames.
+     */
+    private void frameTableSelfTest() {
+	int before = frameTable.numFree();
+
+	int[] frames = frameTable.allocate(10);
+	Lib.assertTrue(frames != null && frames.length == 10);
+	Lib.assertTrue(frameTable.numFree() == before - 10);
+	for (int i = 0; i < frames.length; i++)
+	    for (int j = i + 1; j < frames.length; j++)
+		Lib.assertTrue(frames[i] != frames[j]);
+
+	frameTable.free(frames);
+	Lib.assertTrue(frameTable.numFree() == before);
+
+	Lib.assertTrue(frameTable.allocate(before + 1) == null);
+	Lib.assertTrue(frameTable.numFree() == before);
+
+	System.out.println("FrameTable self-test passed");
     }
 
     /**
@@ -109,6 +136,9 @@ public class UserKernel extends ThreadedKernel {
 
     /** Globally accessible reference to the synchronized console. */
     public static SynchConsole console;
+
+    /** Shared table of free physical frames. */
+    public static FrameTable frameTable;
 
     // dummy variables to make javac smarter
     private static Coff dummy1 = null;

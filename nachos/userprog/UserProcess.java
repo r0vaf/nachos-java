@@ -23,10 +23,8 @@ public class UserProcess {
      * Allocate a new process.
      */
     public UserProcess() {
-	int numPhysPages = Machine.processor().getNumPhysPages();
-	pageTable = new TranslationEntry[numPhysPages];
-	for (int i=0; i<numPhysPages; i++)
-	    pageTable[i] = new TranslationEntry(i,i, true,false,false,false);
+	// page table is built in loadSections(), once numPages is known
+	pageTable = null;
     }
     
     /**
@@ -129,18 +127,28 @@ public class UserProcess {
      */
     public int readVirtualMemory(int vaddr, byte[] data, int offset,
 				 int length) {
-	Lib.assertTrue(offset >= 0 && length >= 0 && offset+length <= data.length);
-
-	byte[] memory = Machine.processor().getMemory();
-	
-	// for now, just assume that virtual addresses equal physical addresses
-	if (vaddr < 0 || vaddr >= memory.length)
+	if (offset < 0 || length < 0 || offset+length > data.length)
+	    return 0;
+	if (pageTable == null)
 	    return 0;
 
-	int amount = Math.min(length, memory.length-vaddr);
-	System.arraycopy(memory, vaddr, data, offset, amount);
+	byte[] memory = Machine.processor().getMemory();
 
-	return amount;
+	int copied = 0;
+	while (copied < length) {
+	    int address = vaddr + copied;
+	    int vpn = Processor.pageFromAddress(address);
+	    int pageOffset = Processor.offsetFromAddress(address);
+	    if (vpn < 0 || vpn >= pageTable.length || !pageTable[vpn].valid)
+		break;
+	    int amount = Math.min(length - copied, pageSize - pageOffset);
+	    int physicalAddress = pageTable[vpn].ppn*pageSize + pageOffset;
+	    System.arraycopy(memory, physicalAddress, data, offset+copied, amount);
+	    pageTable[vpn].used = true;
+	    copied += amount;
+	}
+
+	return copied;
     }
 
     /**
@@ -172,18 +180,30 @@ public class UserProcess {
      */
     public int writeVirtualMemory(int vaddr, byte[] data, int offset,
 				  int length) {
-	Lib.assertTrue(offset >= 0 && length >= 0 && offset+length <= data.length);
-
-	byte[] memory = Machine.processor().getMemory();
-	
-	// for now, just assume that virtual addresses equal physical addresses
-	if (vaddr < 0 || vaddr >= memory.length)
+	if (offset < 0 || length < 0 || offset+length > data.length)
+	    return 0;
+	if (pageTable == null)
 	    return 0;
 
-	int amount = Math.min(length, memory.length-vaddr);
-	System.arraycopy(data, offset, memory, vaddr, amount);
+	byte[] memory = Machine.processor().getMemory();
 
-	return amount;
+	int copied = 0;
+	while (copied < length) {
+	    int address = vaddr + copied;
+	    int vpn = Processor.pageFromAddress(address);
+	    int pageOffset = Processor.offsetFromAddress(address);
+	    if (vpn < 0 || vpn >= pageTable.length || !pageTable[vpn].valid
+		|| pageTable[vpn].readOnly)
+		break;
+	    int amount = Math.min(length - copied, pageSize - pageOffset);
+	    int physicalAddress = pageTable[vpn].ppn*pageSize + pageOffset;
+	    System.arraycopy(data, offset+copied, memory, physicalAddress, amount);
+	    pageTable[vpn].used = true;
+	    pageTable[vpn].dirty = true;
+	    copied += amount;
+	}
+
+	return copied;
     }
 
     /**
@@ -282,11 +302,17 @@ public class UserProcess {
      * @return	<tt>true</tt> if the sections were successfully loaded.
      */
     protected boolean loadSections() {
-	if (numPages > Machine.processor().getNumPhysPages()) {
+	int[] frames = UserKernel.frameTable.allocate(numPages);
+	if (frames == null) {
 	    coff.close();
 	    Lib.debug(dbgProcess, "\tinsufficient physical memory");
 	    return false;
 	}
+
+	pageTable = new TranslationEntry[numPages];
+	for (int vpn=0; vpn<numPages; vpn++)
+	    pageTable[vpn] = new TranslationEntry(vpn, frames[vpn],
+						  true, false, false, false);
 
 	// load sections
 	for (int s=0; s<coff.getNumSections(); s++) {
@@ -298,11 +324,18 @@ public class UserProcess {
 	    for (int i=0; i<section.getLength(); i++) {
 		int vpn = section.getFirstVPN()+i;
 
-		// for now, just assume virtual addresses=physical addresses
-		section.loadPage(i, vpn);
+		pageTable[vpn].readOnly = section.isReadOnly();
+		section.loadPage(i, pageTable[vpn].ppn);
 	    }
 	}
-	
+
+	// zero the stack pages and the argument page
+	byte[] memory = Machine.processor().getMemory();
+	for (int vpn=numPages-stackPages-1; vpn<numPages; vpn++) {
+	    int start = pageTable[vpn].ppn*pageSize;
+	    java.util.Arrays.fill(memory, start, start+pageSize, (byte) 0);
+	}
+
 	return true;
     }
 
@@ -310,7 +343,16 @@ public class UserProcess {
      * Release any resources allocated by <tt>loadSections()</tt>.
      */
     protected void unloadSections() {
-    }    
+	if (pageTable == null)
+	    return;
+
+	int[] frames = new int[pageTable.length];
+	for (int vpn=0; vpn<pageTable.length; vpn++)
+	    frames[vpn] = pageTable[vpn].ppn;
+	UserKernel.frameTable.free(frames);
+
+	pageTable = null;
+    }
 
     /**
      * Initialize the processor's registers in preparation for running the
