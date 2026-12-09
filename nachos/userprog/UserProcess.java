@@ -25,6 +25,16 @@ public class UserProcess {
     public UserProcess() {
 	// page table is built in loadSections(), once numPages is known
 	pageTable = null;
+
+	// Task 1: every process starts with the console open as
+	// file descriptors 0 (input) and 1 (output)
+	fileTable = new OpenFile[maxOpenFiles];
+	fileTable[0] = UserKernel.console.openForReading();
+	fileTable[1] = UserKernel.console.openForWriting();
+
+	// the first process created is the root process; only it may halt
+	if (rootProcess == null)
+	    rootProcess = this;
     }
     
     /**
@@ -381,11 +391,183 @@ public class UserProcess {
      * Handle the halt() system call. 
      */
     private int handleHalt() {
+	// only the root process may halt the machine; ignore anyone else
+	if (this != rootProcess)
+	    return 0;
 
 	Machine.halt();
 	
 	Lib.assertNotReached("Machine.halt() did not halt machine!");
 	return 0;
+    }
+
+    /**
+     * Handle the creat() system call: open the named file, creating it if
+     * it does not exist.
+     */
+    private int handleCreate(int nameAddr) {
+	return openFile(nameAddr, true);
+    }
+
+    /**
+     * Handle the open() system call: open the named file, which must
+     * already exist.
+     */
+    private int handleOpen(int nameAddr) {
+	return openFile(nameAddr, false);
+    }
+
+    /**
+     * Shared code for creat() and open(). Returns the new file descriptor,
+     * or -1 on any error.
+     */
+    private int openFile(int nameAddr, boolean create) {
+	String name = readVirtualMemoryString(nameAddr, maxStringLength);
+	if (name == null)
+	    return -1;
+
+	// find a free slot first, so we never open a file we cannot keep
+	int fd = -1;
+	for (int i = 0; i < maxOpenFiles; i++) {
+	    if (fileTable[i] == null) {
+		fd = i;
+		break;
+	    }
+	}
+	if (fd == -1)
+	    return -1;
+
+	// open the file if it exists; open(name, true) would empty it
+	OpenFile file = ThreadedKernel.fileSystem.open(name, false);
+	if (file == null && create)
+	    file = ThreadedKernel.fileSystem.open(name, true);
+	if (file == null)
+	    return -1;
+
+	fileTable[fd] = file;
+	return fd;
+    }
+
+    /**
+     * Handle the read() system call. Returns the number of bytes read, or
+     * -1 on any error.
+     */
+    private int handleRead(int fd, int bufferAddr, int count) {
+	OpenFile file = getFile(fd);
+	if (file == null || !validCount(count)
+	    || !validBuffer(bufferAddr, count, true))
+	    return -1;
+
+	byte[] data = new byte[count];
+	int n = file.read(data, 0, count);
+	if (n < 0)
+	    return -1;
+
+	if (writeVirtualMemory(bufferAddr, data, 0, n) < n)
+	    return -1;
+
+	return n;
+    }
+
+    /**
+     * Handle the write() system call. Returns the number of bytes written,
+     * or -1 on any error.
+     */
+    private int handleWrite(int fd, int bufferAddr, int count) {
+	OpenFile file = getFile(fd);
+	if (file == null || !validCount(count)
+	    || !validBuffer(bufferAddr, count, false))
+	    return -1;
+
+	byte[] data = new byte[count];
+	if (readVirtualMemory(bufferAddr, data, 0, count) < count)
+	    return -1;
+
+	int n = file.write(data, 0, count);
+	if (n < count)
+	    return -1;
+
+	return n;
+    }
+
+    /**
+     * Handle the close() system call. Returns 0 on success, or -1 if fd is
+     * not an open file descriptor.
+     */
+    private int handleClose(int fd) {
+	OpenFile file = getFile(fd);
+	if (file == null)
+	    return -1;
+
+	file.close();
+	fileTable[fd] = null;
+	return 0;
+    }
+
+    /**
+     * Handle the unlink() system call. Returns 0 on success, or -1 on any
+     * error.
+     */
+    private int handleUnlink(int nameAddr) {
+	String name = readVirtualMemoryString(nameAddr, maxStringLength);
+	if (name == null)
+	    return -1;
+
+	return ThreadedKernel.fileSystem.remove(name) ? 0 : -1;
+    }
+
+    /**
+     * Close every file this process still has open. Called when the process
+     * exits (Task 3), whether it exits normally or is killed.
+     */
+    protected void closeAllFiles() {
+	for (int fd = 0; fd < maxOpenFiles; fd++) {
+	    if (fileTable[fd] != null) {
+		fileTable[fd].close();
+		fileTable[fd] = null;
+	    }
+	}
+    }
+
+    /**
+     * Return the open file for fd, or null if fd is out of range or not
+     * open.
+     */
+    private OpenFile getFile(int fd) {
+	if (fd < 0 || fd >= maxOpenFiles)
+	    return null;
+	return fileTable[fd];
+    }
+
+    /**
+     * A count is valid if it is not negative and not bigger than this
+     * process's whole address space; no user buffer can be bigger than
+     * that, and the check keeps the kernel's temporary array small.
+     */
+    private boolean validCount(int count) {
+	return count >= 0 && count <= numPages*pageSize;
+    }
+
+    /**
+     * Check that every page of the user buffer [vaddr, vaddr+count) is
+     * mapped, and not read-only if the kernel will write into it. Checking
+     * first means a bad buffer fails before the file position moves.
+     */
+    private boolean validBuffer(int vaddr, int count, boolean writing) {
+	if (count == 0)
+	    return true;
+	if (pageTable == null)
+	    return false;
+
+	long first = vaddr & 0xFFFFFFFFL;
+	long last = first + count - 1;
+	for (long vpn = first / pageSize; vpn <= last / pageSize; vpn++) {
+	    if (vpn >= pageTable.length || !pageTable[(int) vpn].valid)
+		return false;
+	    if (writing && pageTable[(int) vpn].readOnly)
+		return false;
+	}
+	return true;
     }
 
 
@@ -433,6 +615,18 @@ public class UserProcess {
 	switch (syscall) {
 	case syscallHalt:
 	    return handleHalt();
+	case syscallCreate:
+	    return handleCreate(a0);
+	case syscallOpen:
+	    return handleOpen(a0);
+	case syscallRead:
+	    return handleRead(a0, a1, a2);
+	case syscallWrite:
+	    return handleWrite(a0, a1, a2);
+	case syscallClose:
+	    return handleClose(a0);
+	case syscallUnlink:
+	    return handleUnlink(a0);
 
 
 	default:
@@ -488,4 +682,16 @@ public class UserProcess {
 	
     private static final int pageSize = Processor.pageSize;
     private static final char dbgProcess = 'a';
+
+    /** Task 1: this process's open files, indexed by file descriptor. */
+    protected OpenFile[] fileTable;
+
+    /** The number of files a process can have open at once. */
+    protected static final int maxOpenFiles = 16;
+
+    /** The longest string argument (file name) accepted, in bytes. */
+    private static final int maxStringLength = 256;
+
+    /** The first process created. Only it may call halt(). */
+    private static UserProcess rootProcess = null;
 }

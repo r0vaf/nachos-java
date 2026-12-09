@@ -33,7 +33,8 @@ NLIB = libnachos.a
 TARGETS = halt sh matmult sort echo cat cp mv rm \
 	memparent memchild gapparent gapchild toobig bigmem \
 	freeok okchild freebad badchild roparent rochild \
-	pagecross badaddr #chat chatserver
+	pagecross badaddr \
+	fsconsole fsfiles fsbadargs fshalt fshaltchild #chat chatserver
 
 .SECONDARY: $(patsubst %.c,%.o,$(wildcard *.c))
 
