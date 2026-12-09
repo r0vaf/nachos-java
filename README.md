@@ -181,3 +181,30 @@ Tests 3–8 need exec, join and exit from Task 3, and tests 3–10 use the file 
 
 - Test 4 does not use exactly three processes A, B and C. The parent keeps starting waiting children until memory is full, so nachos.conf does not need to be changed.
 
+## 6. Task 3 — Process Management
+
+`exec`, `join`, and `exit` implement process creation, direct-child waiting, and normal or abnormal exit. Argument pointers and exit statuses use four-byte little-endian encoding. Exit closes descriptors and releases memory. Children can continue after their parent exits, and Nachos halts after the last active process exits.
+
+All three required C tests passed in Java 8 Nachos using MIPS ECOFF binaries built with the UCSD course toolchain.
+
+| Scenario | C sources in `nachos/test` | Observed result |
+|---|---|---|
+| Successful argument passing | `task3_args_parent.c`, `task3_args_child.c` | The child verified four arguments, including an empty string, and exited with `42`. The parent received `42` through `join` and exited with `0`. |
+| Invalid join status pointers | `task3_invalid_status.c` (reuses `task3_args_child.c`) | `NULL` and an unmapped address returned `-1`. A valid retry collected status `42`, and a repeated join returned `-1`. The parent exited with `0`. |
+| Parent exits before its child | `task3_orphan_parent.c`, `task3_orphan_child.c` (reuses `task3_args_child.c`) | The parent exited first. The child continued executing, exited with `43`, and Nachos halted afterwards. |
+
+From the project root, set `ARCHDIR` to the directory containing the UCSD MIPS cross-compiler tools. Use Java 8 for the kernel commands below.
+
+```sh
+make -B -C nachos/test ARCHDIR="$ARCHDIR" \
+  task3_args_parent.coff task3_args_child.coff task3_invalid_status.coff \
+  task3_orphan_parent.coff task3_orphan_child.coff
+make -C nachos/proj2
+
+cd nachos/proj2
+java -cp . nachos.machine.Machine -d tM -x task3_args_parent.coff
+java -cp . nachos.machine.Machine -d tM -x task3_invalid_status.coff
+java -cp . nachos.machine.Machine -d tM -x task3_orphan_parent.coff
+```
+
+Type `q` at the console self-test before each run. Check the exit status and thread trace to verify the results and exit order.

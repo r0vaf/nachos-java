@@ -5,6 +5,8 @@ import nachos.threads.*;
 import nachos.userprog.*;
 
 import java.io.EOFException;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Encapsulates the state of a user process that is not contained in its
@@ -23,6 +25,7 @@ public class UserProcess {
      * Allocate a new process.
      */
     public UserProcess() {
+	pid = UserKernel.allocatePid();
 	// page table is built in loadSections(), once numPages is known
 	pageTable = null;
 
@@ -57,11 +60,20 @@ public class UserProcess {
      * @return	<tt>true</tt> if the program was successfully executed.
      */
     public boolean execute(String name, String[] args) {
-	if (!load(name, args))
-	    return false;
-	
-	new UThread(this).setName(name).fork();
+	executeLock.acquire();
+	try {
+	    if (userThread != null || !load(name, args))
+		return false;
 
+	    userThread = new UThread(this);
+	    userThread.setName(name);
+	    UserKernel.registerProcess();
+	}
+	finally {
+	    executeLock.release();
+	}
+
+	userThread.fork();
 	return true;
     }
 
@@ -571,6 +583,178 @@ public class UserProcess {
     }
 
 
+    private int handleExec(int file, int argc, int argv) {
+	final int pointerSize = 4;
+	if (file <= 0 || argc < 0 || argc > pageSize / (pointerSize + 1))
+	    return -1;
+
+	String name = readVirtualMemoryString(file, maxStringLength);
+	if (name == null || !name.endsWith(".coff"))
+	    return -1;
+
+	long lastPointerByte = (long) argv + (long) argc * pointerSize - 1;
+	if (argc > 0 && (argv <= 0 || lastPointerByte > Integer.MAX_VALUE))
+	    return -1;
+
+	String[] args = new String[argc];
+	byte[] pointerBytes = new byte[pointerSize];
+	int argsSize = argc * (pointerSize + 1);
+	for (int i = 0; i < argc; i++) {
+	    int pointerAddress = argv + i * pointerSize;
+	    if (readVirtualMemory(pointerAddress, pointerBytes) != pointerSize)
+		return -1;
+
+	    int stringAddress = Lib.bytesToInt(pointerBytes, 0);
+	    if (stringAddress <= 0)
+		return -1;
+	    String arg = readVirtualMemoryString(stringAddress, maxStringLength);
+	    if (arg == null)
+		return -1;
+
+	    argsSize += arg.getBytes().length;
+	    if (argsSize > pageSize)
+		return -1;
+	    args[i] = arg;
+	}
+
+	UserProcess child = newUserProcess();
+	Lock processLock = UserKernel.getProcessLock();
+	processLock.acquire();
+	try {
+	    child.parent = this;
+	    children.put(child.pid, child);
+	}
+	finally {
+	    processLock.release();
+	}
+
+	if (child.execute(name, args))
+	    return child.pid;
+
+	processLock.acquire();
+	try {
+	    children.remove(child.pid);
+	    child.parent = null;
+	}
+	finally {
+	    processLock.release();
+	}
+	child.closeAllFiles();
+	return -1;
+    }
+
+    private void finishProcess(int status, boolean normalExit) {
+	Lock processLock = UserKernel.getProcessLock();
+	processLock.acquire();
+	try {
+	    if (exitStarted)
+		return;
+	    Lib.assertTrue(userThread == KThread.currentThread());
+	    exitStarted = true;
+	}
+	finally {
+	    processLock.release();
+	}
+
+	closeAllFiles();
+	unloadSections();
+	if (coff != null) {
+	    coff.close();
+	    coff = null;
+	}
+
+	processLock.acquire();
+	try {
+	    exitStatus = status;
+	    exitedNormally = normalExit;
+	    for (UserProcess child : children.values())
+		child.parent = null;
+	    children.clear();
+	}
+	finally {
+	    processLock.release();
+	}
+
+	boolean lastProcess = UserKernel.unregisterProcess();
+	processLock.acquire();
+	try {
+	    // Join can collect the status once both cleanup and unregistration are done.
+	    exited = true;
+	}
+	finally {
+	    processLock.release();
+	}
+
+	if (lastProcess)
+	    Machine.halt();
+	else
+	    KThread.finish();
+    }
+
+    private int handleExit(int status) {
+	finishProcess(status, true);
+	Lib.assertNotReached("exit returned");
+	return 0;
+    }
+
+    private int handleJoin(int processID, int statusAddress) {
+	Lock processLock = UserKernel.getProcessLock();
+	UserProcess child;
+	UThread threadToJoin;
+	processLock.acquire();
+	try {
+	    child = children.get(processID);
+	    if (child == null || child.parent != this || child.userThread == null)
+		return -1;
+	    threadToJoin = child.exited ? null : child.userThread;
+	}
+	finally {
+	    processLock.release();
+	}
+
+	if (threadToJoin != null)
+	    threadToJoin.join();
+
+	processLock.acquire();
+	try {
+	    if (!child.exited || children.get(processID) != child)
+		return -1;
+
+	    if (child.exitedNormally) {
+		byte[] statusBytes = Lib.bytesFromInt(child.exitStatus);
+		if (!canWriteJoinStatus(statusAddress) ||
+		    writeVirtualMemory(statusAddress, statusBytes) != 4)
+		    return -1;
+	    }
+
+	    children.remove(processID);
+	    child.parent = null;
+	    return child.exitedNormally ? 1 : 0;
+	}
+	finally {
+	    processLock.release();
+	}
+    }
+
+    private boolean canWriteJoinStatus(int address) {
+	if (address <= 0 || address > Integer.MAX_VALUE - 3 || pageTable == null)
+	    return false;
+
+	int firstPage = Processor.pageFromAddress(address);
+	int lastPage = Processor.pageFromAddress(address + 3);
+	if (lastPage >= pageTable.length)
+	    return false;
+
+	int numPhysPages = Machine.processor().getNumPhysPages();
+	for (int vpn = firstPage; vpn <= lastPage; vpn++) {
+	    TranslationEntry entry = pageTable[vpn];
+	    if (entry == null || !entry.valid || entry.readOnly ||
+		entry.ppn < 0 || entry.ppn >= numPhysPages)
+		return false;
+	}
+	return true;
+    }
+
     private static final int
         syscallHalt = 0,
 	syscallExit = 1,
@@ -629,6 +813,15 @@ public class UserProcess {
 	    return handleUnlink(a0);
 
 
+	case syscallExec:
+	    return handleExec(a0, a1, a2);
+
+	case syscallExit:
+	    return handleExit(a0);
+
+	case syscallJoin:
+	    return handleJoin(a0, a1);
+
 	default:
 	    Lib.debug(dbgProcess, "Unknown syscall " + syscall);
 	    Lib.assertNotReached("Unknown system call!");
@@ -660,9 +853,11 @@ public class UserProcess {
 	    break;				       
 				       
 	default:
-	    Lib.debug(dbgProcess, "Unexpected exception: " +
+	    Lib.assertTrue(cause > Processor.exceptionSyscall &&
+			   cause < Processor.exceptionNames.length);
+	    Lib.debug(dbgProcess, "Unhandled user exception: " +
 		      Processor.exceptionNames[cause]);
-	    Lib.assertNotReached("Unexpected exception");
+	    finishProcess(-1, false);
 	}
     }
 
@@ -679,6 +874,17 @@ public class UserProcess {
     
     private int initialPC, initialSP;
     private int argc, argv;
+
+    private final int pid;
+    private UserProcess parent;
+    private final Map<Integer, UserProcess> children =
+	new HashMap<Integer, UserProcess>();
+    private int exitStatus;
+    private boolean exitedNormally;
+    private boolean exitStarted;
+    private boolean exited;
+    private UThread userThread;
+    private final Lock executeLock = new Lock();
 	
     private static final int pageSize = Processor.pageSize;
     private static final char dbgProcess = 'a';
