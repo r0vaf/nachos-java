@@ -88,7 +88,7 @@ None
 
 Phase 2 of the Nachos assignment adds support for user programs (multiprogramming). It has three tasks:
 
-1. File system calls (creat, open, read, write, close, unlink) — (name)
+1. File system calls (creat, open, read, write, close, unlink) — Zheng, Xingyu
 2. Support for multiprogramming (frame table, page tables, virtual memory copies) — Livinska, Anna
 3. System calls exec, join and exit — Hao, Haiqi
 
@@ -112,7 +112,37 @@ Run a user program from the nachos/proj2 directory:
 
     java -cp . nachos.machine.Machine -x <program>.coff
 
-## 4. Task 2 — Multiprogramming
+## 4. Task 1 — File System Calls
+
+### Files
+
+- nachos/userprog/UserProcess.java — new fields fileTable (16 OpenFile slots per process) and rootProcess; the constructor opens the console as file descriptors 0 and 1; handleSyscall() handles creat, open, read, write, close and unlink; handleHalt() only halts for the root process; closeAllFiles() is provided for exit in Task 3.
+- nachos/test/Makefile — Task 1 test programs added to TARGETS.
+
+### How it works
+
+- A file descriptor is the index into the process's own file table, so different processes can use the same number for different files. close() empties the slot so the number can be reused.
+- creat() first opens an existing file without truncating it, and only creates a new empty file if it does not exist.
+- A free slot is found before the file is opened, so a full table never leaves a file open by mistake.
+- All user pointers go through readVirtualMemory(), writeVirtualMemory() and readVirtualMemoryString() (at most 256 bytes). If fewer bytes are copied than needed, the call returns -1.
+- read() and write() return -1 for a bad descriptor, a negative count, or a count larger than the process's whole address space, so the kernel never allocates a huge buffer.
+- read() and write() check that every page of the user buffer is mapped (and, for read, not read-only) before touching the file, so a bad buffer returns -1 and the file position does not move.
+- Only the first process created (the root) can halt the machine; halt() from any other process returns 0 and does nothing.
+
+### Testing
+
+| Test | Program | Expected result |
+|---|---|---|
+| 1. Console | fsconsole.coff | "Hello" printed, write returns 6; typed characters echoed until q |
+| 2. File operations | fsfiles.coff | 16 checks PASS: data read back matches, missing file gives -1, descriptors 2–15 then -1, closed 5 reused, unlink works |
+| 3. Bad arguments | fsbadargs.coff | 17 checks PASS: bad addresses, long name, bad descriptors, bad counts and read-only buffer all return -1; program keeps running |
+| 4. halt from a child | fshalt.coff (fshaltchild) | child's halt() is ignored; machine stops at the root's halt() |
+
+Tests 1–3 pass (tested on macOS, Java 21). Test 4 needs exec and join from Task 3.
+
+Note: UserKernel.selfTest() still runs the console echo test first, so type q once before the user program starts.
+
+## 5. Task 2 — Multiprogramming
 
 ### Files
 
