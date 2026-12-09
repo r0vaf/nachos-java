@@ -22,6 +22,7 @@ public class UserKernel extends ThreadedKernel {
     public void initialize(String[] args) {
 	super.initialize(args);
 
+	processLock = new Lock();
 	frameTable = new FrameTable(Machine.processor().getNumPhysPages());
 
 	console = new SynchConsole(Machine.console());
@@ -29,6 +30,35 @@ public class UserKernel extends ThreadedKernel {
 	Machine.processor().setExceptionHandler(new Runnable() {
 		public void run() { exceptionHandler(); }
 	    });
+    }
+
+    static Lock getProcessLock() {
+	return processLock;
+    }
+
+    static int allocatePid() {
+	processLock.acquire();
+	int pid = nextPid++;
+	processLock.release();
+	return pid;
+    }
+
+    static void registerProcess() {
+	processLock.acquire();
+	activeProcessCount++;
+	processLock.release();
+    }
+
+    static boolean unregisterProcess() {
+	processLock.acquire();
+	try {
+	    Lib.assertTrue(activeProcessCount > 0);
+	    activeProcessCount--;
+	    return activeProcessCount == 0;
+	}
+	finally {
+	    processLock.release();
+	}
     }
 
     /**
@@ -139,6 +169,10 @@ public class UserKernel extends ThreadedKernel {
 
     /** Shared table of free physical frames. */
     public static FrameTable frameTable;
+
+    private static int nextPid = 1;
+    private static int activeProcessCount = 0;
+    private static Lock processLock;
 
     // dummy variables to make javac smarter
     private static Coff dummy1 = null;
